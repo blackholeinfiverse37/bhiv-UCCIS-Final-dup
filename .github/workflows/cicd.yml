@@ -30,7 +30,7 @@ jobs:
         env:
           MONGO_URI: ${{ secrets.MONGO_URI || secrets.MONGODB_URI }}
         run: |
-          docker compose -f docker-compose.production.yml config
+          docker compose -f docker-compose.production.yml config --quiet
 
       - name: Upload deployment artifacts
         uses: actions/upload-artifact@v4
@@ -149,15 +149,15 @@ jobs:
             # Inject MongoDB URI
             export MONGO_URI='${{ secrets.MONGO_URI || secrets.MONGODB_URI }}'
             
-            # Validate compose config before deploy
-            docker compose -f docker-compose.production.yml config
+            # Validate compose config without printing resolved secrets to Actions logs
+            docker compose -f docker-compose.production.yml config --quiet
             
             # Pull images
             docker compose -f docker-compose.production.yml pull
             
             # Log out from Docker Hub
             docker logout
- 
+
             # Create containers and volumes without starting them
             docker compose -f docker-compose.production.yml create
 
@@ -166,8 +166,22 @@ jobs:
             chown -R 1001:65533 /var/lib/docker/volumes/uccis_uccis_sqlite_data/_data
             chmod -R u+rwX /var/lib/docker/volumes/uccis_uccis_sqlite_data/_data
 
-            # Launch stack
-            docker compose -f docker-compose.production.yml up -d --remove-orphans
+            # Launch stack; collect diagnostics if Compose cannot start the services
+            if ! docker compose -f docker-compose.production.yml up -d --remove-orphans; then
+              echo "===== CONTAINER STATUS ====="
+              docker compose -f docker-compose.production.yml ps -a || true
+
+              echo "===== BACKEND HEALTH STATE ====="
+              docker inspect --format '{{json .State.Health}}' uccis_backend || true
+
+              echo "===== BACKEND APPLICATION LOGS ====="
+              docker logs --tail=200 uccis_backend || true
+
+              echo "===== COMPOSE LOGS ====="
+              docker compose -f docker-compose.production.yml logs --tail=200 || true
+
+              exit 1
+            fi
             
             # Verify deployment status
             docker compose -f docker-compose.production.yml ps

@@ -14,3 +14,6 @@ build/
 
 .cache/
 **/.cache/
+UCCIS-NagarVikas/
+
+backend/config/uccis.db
